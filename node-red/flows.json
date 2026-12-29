@@ -1,0 +1,1003 @@
+[
+    {
+        "id": "868db7af9bd962ec",
+        "type": "tab",
+        "label": "Flow 1",
+        "disabled": false,
+        "info": "",
+        "env": []
+    },
+    {
+        "id": "cs01dashtab",
+        "type": "tab",
+        "label": "Edge Dashboard",
+        "disabled": false,
+        "info": ""
+    },
+    {
+        "id": "9ec4eb3d59991315",
+        "type": "s7 endpoint",
+        "transport": "iso-on-tcp",
+        "address": "192.168.0.1",
+        "port": "102",
+        "rack": "0",
+        "slot": "1",
+        "localtsaphi": "01",
+        "localtsaplo": "00",
+        "remotetsaphi": "01",
+        "remotetsaplo": "00",
+        "connmode": "rack-slot",
+        "adapter": "",
+        "busaddr": 2,
+        "cycletime": "500",
+        "timeout": 2000,
+        "name": "",
+        "vartable": [
+            {
+                "addr": "DB100,INT22",
+                "name": "heartbeat"
+            },
+            {
+                "addr": "DB100,DINT0",
+                "name": "palletSeq"
+            },
+            {
+                "addr": "DB100,INT4",
+                "name": "lineId"
+            },
+            {
+                "addr": "DB100,DINT8",
+                "name": "cycleTimeMs"
+            },
+            {
+                "addr": "DB100,DINT12",
+                "name": "crossTimeMs"
+            },
+            {
+                "addr": "DB100,INT16",
+                "name": "stateCurrent"
+            },
+            {
+                "addr": "DB100,INT18",
+                "name": "stepCurrent"
+            },
+            {
+                "addr": "DB100,WORD20",
+                "name": "errorId"
+            },
+            {
+                "addr": "DB101,DINT0",
+                "name": "simSettleTimeMs"
+            },
+            {
+                "addr": "DB100,X6.0",
+                "name": "wasInterrupted"
+            }
+        ]
+    },
+    {
+        "id": "d2f8adcac133292d",
+        "type": "MSSQL-CN",
+        "tdsVersion": "7_4",
+        "name": "",
+        "server": "localhost",
+        "port": "1433",
+        "encyption": true,
+        "trustServerCertificate": true,
+        "database": "ConvergeDB",
+        "useUTC": true,
+        "connectTimeout": "15000",
+        "requestTimeout": "15000",
+        "cancelTimeout": "5000",
+        "pool": "5",
+        "parseJSON": false,
+        "enableArithAbort": true,
+        "readOnlyIntent": false
+    },
+    {
+        "id": "cs01dashbase",
+        "type": "ui-base",
+        "name": "Converge Station",
+        "path": "/dashboard",
+        "appIcon": "",
+        "includeClientData": true,
+        "acceptsClientConfig": [
+            "ui-notification",
+            "ui-control"
+        ],
+        "showPathInSidebar": false,
+        "headerContent": "page",
+        "navigationStyle": "none",
+        "titleBarStyle": "default",
+        "showReconnectNotification": true,
+        "notificationDisplayTime": 1,
+        "showDisconnectNotification": true,
+        "allowInstall": false,
+        "allowDebugView": true
+    },
+    {
+        "id": "cs01dashtheme",
+        "type": "ui-theme",
+        "name": "Converge Theme",
+        "colors": {
+            "surface": "#1f2a33",
+            "primary": "#1f6f8b",
+            "bgPage": "#f4f6f8",
+            "groupBg": "#ffffff",
+            "groupOutline": "#cfd8df"
+        },
+        "sizes": {
+            "density": "default",
+            "pagePadding": "12px",
+            "groupGap": "12px",
+            "groupBorderRadius": "6px",
+            "widgetGap": "10px"
+        }
+    },
+    {
+        "id": "cs01dashpage",
+        "type": "ui-page",
+        "name": "Converge Station - Edge Dashboard",
+        "ui": "cs01dashbase",
+        "path": "/converge",
+        "icon": "factory",
+        "layout": "grid",
+        "theme": "cs01dashtheme",
+        "breakpoints": [
+            {
+                "name": "Default",
+                "px": 0,
+                "cols": 3
+            },
+            {
+                "name": "Tablet",
+                "px": 576,
+                "cols": 6
+            },
+            {
+                "name": "Small Desktop",
+                "px": 768,
+                "cols": 9
+            },
+            {
+                "name": "Desktop",
+                "px": 1024,
+                "cols": 12
+            }
+        ],
+        "order": 1,
+        "className": "",
+        "visible": true,
+        "disabled": false
+    },
+    {
+        "id": "cs01dashg1",
+        "type": "ui-group",
+        "name": "KPIs",
+        "page": "cs01dashpage",
+        "width": 12,
+        "height": 1,
+        "order": 1,
+        "showTitle": false,
+        "className": "",
+        "visible": true,
+        "disabled": false,
+        "groupType": "default"
+    },
+    {
+        "id": "cs01dashg2",
+        "type": "ui-group",
+        "name": "Cycle time per pallet (s)",
+        "page": "cs01dashpage",
+        "width": 8,
+        "height": 1,
+        "order": 2,
+        "showTitle": true,
+        "className": "",
+        "visible": true,
+        "disabled": false,
+        "groupType": "default"
+    },
+    {
+        "id": "cs01dashg3",
+        "type": "ui-group",
+        "name": "Simulated wear",
+        "page": "cs01dashpage",
+        "width": 4,
+        "height": 1,
+        "order": 3,
+        "showTitle": true,
+        "className": "",
+        "visible": true,
+        "disabled": false,
+        "groupType": "default"
+    },
+    {
+        "id": "6b87138100eaaa57",
+        "type": "mqtt-broker",
+        "name": "",
+        "broker": "127.0.0.1",
+        "port": 1883,
+        "clientid": "",
+        "autoConnect": true,
+        "usetls": false,
+        "protocolVersion": 4,
+        "keepalive": 60,
+        "cleansession": true,
+        "autoUnsubscribe": true,
+        "birthTopic": "",
+        "birthQos": "0",
+        "birthRetain": "false",
+        "birthPayload": "",
+        "birthMsg": {},
+        "closeTopic": "",
+        "closeQos": "0",
+        "closeRetain": "false",
+        "closePayload": "",
+        "closeMsg": {},
+        "willTopic": "",
+        "willQos": "0",
+        "willRetain": "false",
+        "willPayload": "",
+        "willMsg": {},
+        "userProps": "",
+        "sessionExpiry": ""
+    },
+    {
+        "id": "3475ab971f0d4083",
+        "type": "s7 in",
+        "z": "868db7af9bd962ec",
+        "endpoint": "9ec4eb3d59991315",
+        "mode": "all",
+        "variable": "heartbeat",
+        "diff": false,
+        "name": "",
+        "x": 220,
+        "y": 220,
+        "wires": [
+            [
+                "4b8538ba2c7e1057",
+                "720caf6f5e88b374"
+            ]
+        ]
+    },
+    {
+        "id": "159e27d6864d3171",
+        "type": "debug",
+        "z": "868db7af9bd962ec",
+        "name": "debug 1",
+        "active": true,
+        "tosidebar": true,
+        "console": false,
+        "tostatus": false,
+        "complete": "false",
+        "statusVal": "",
+        "statusType": "auto",
+        "x": 620,
+        "y": 200,
+        "wires": []
+    },
+    {
+        "id": "4b8538ba2c7e1057",
+        "type": "function",
+        "z": "868db7af9bd962ec",
+        "name": "function 1",
+        "func": "// Output 1: finished pallet, Output 2: state or fault change\nconst MIN_MS = 3000;    // assumption: faster than this is not a real cycle\nconst MAX_MS = 40000;   // assumption: slower than this is not a normal cycle\nconst d = msg.payload;\nconst last = context.get('last');\n\n// New run after a Node-RED start or when the counter goes back\nlet runId = context.get('runId');\nif (!last || !runId || d.palletSeq < last.seq) {\n    runId = 'R' + new Date().toISOString().replace(/\\D/g, '').slice(0, 14);\n    context.set('runId', runId);\n}\ncontext.set('last', { seq: d.palletSeq, state: d.stateCurrent, err: d.errorId });\nif (!last) return null;               // first read is only the reference\n\nlet pallet = null;\nlet state = null;\nif (d.palletSeq > last.seq) {\n    let qualityFlag = 'GOOD';\n    if (d.wasInterrupted) qualityFlag = 'INTERRUPTED';\n    else if (d.cycleTimeMs < MIN_MS || d.cycleTimeMs > MAX_MS) qualityFlag = 'OUT_OF_RANGE';\n    pallet = { payload: { ...d, runId, qualityFlag, missed: d.palletSeq - last.seq - 1 } };\n}\nif (d.stateCurrent !== last.state || d.errorId !== last.err) {\n    state = { payload: { runId, state: d.stateCurrent, step: d.stepCurrent, errorId: d.errorId } };\n}\nreturn [pallet, state];",
+        "outputs": 2,
+        "timeout": 0,
+        "noerr": 0,
+        "initialize": "",
+        "finalize": "",
+        "libs": [],
+        "x": 420,
+        "y": 220,
+        "wires": [
+            [
+                "159e27d6864d3171",
+                "a8fc65fde80ab6f0",
+                "ae62246954c2cb24"
+            ],
+            [
+                "6350310905ad62d7",
+                "78a8dcd4b85a1ef6",
+                "339a2587fde34196"
+            ]
+        ]
+    },
+    {
+        "id": "6350310905ad62d7",
+        "type": "debug",
+        "z": "868db7af9bd962ec",
+        "name": "debug 2",
+        "active": true,
+        "tosidebar": true,
+        "console": false,
+        "tostatus": false,
+        "complete": "false",
+        "statusVal": "",
+        "statusType": "auto",
+        "x": 620,
+        "y": 260,
+        "wires": []
+    },
+    {
+        "id": "a8fc65fde80ab6f0",
+        "type": "MSSQL",
+        "z": "868db7af9bd962ec",
+        "mssqlCN": "d2f8adcac133292d",
+        "name": "",
+        "outField": "payload",
+        "returnType": 0,
+        "throwErrors": 1,
+        "query": "INSERT INTO dbo.PalletEvents\r\n (RunId, PalletSeq, LineId, CycleTimeMs, CrossTimeMs, SettleTimeMs, WasInterrupted, MissedBefore, QualityFlag)\r\nVALUES\r\n (@runId, @seq, @line, @cycle, @cross, @settle, @interrupted, @missed, @flag);",
+        "modeOpt": "queryMode",
+        "modeOptType": "query",
+        "queryOpt": "payload",
+        "queryOptType": "editor",
+        "paramsOpt": "",
+        "paramsOptType": "editor",
+        "rows": "rows",
+        "rowsType": "msg",
+        "parseMustache": true,
+        "params": [
+            {
+                "output": false,
+                "name": "runId",
+                "type": "VarChar(30)",
+                "valueType": "msg",
+                "value": "payload.runId",
+                "options": {
+                    "nullable": true,
+                    "primary": false,
+                    "identity": false,
+                    "readOnly": false
+                }
+            },
+            {
+                "output": false,
+                "name": "seq",
+                "type": "int",
+                "valueType": "msg",
+                "value": "payload.palletSeq",
+                "options": {
+                    "nullable": true,
+                    "primary": false,
+                    "identity": false,
+                    "readOnly": false
+                }
+            },
+            {
+                "output": false,
+                "name": "line",
+                "type": "int",
+                "valueType": "msg",
+                "value": "payload.lineId",
+                "options": {
+                    "nullable": true,
+                    "primary": false,
+                    "identity": false,
+                    "readOnly": false
+                }
+            },
+            {
+                "output": false,
+                "name": "cycle",
+                "type": "int",
+                "valueType": "msg",
+                "value": "payload.cycleTimeMs",
+                "options": {
+                    "nullable": true,
+                    "primary": false,
+                    "identity": false,
+                    "readOnly": false
+                }
+            },
+            {
+                "output": false,
+                "name": "cross",
+                "type": "int",
+                "valueType": "msg",
+                "value": "payload.crossTimeMs",
+                "options": {
+                    "nullable": true,
+                    "primary": false,
+                    "identity": false,
+                    "readOnly": false
+                }
+            },
+            {
+                "output": false,
+                "name": "settle",
+                "type": "int",
+                "valueType": "msg",
+                "value": "payload.simSettleTimeMs",
+                "options": {
+                    "nullable": true,
+                    "primary": false,
+                    "identity": false,
+                    "readOnly": false
+                }
+            },
+            {
+                "output": false,
+                "name": "interrupted",
+                "type": "bit",
+                "valueType": "msg",
+                "value": "payload.wasInterrupted",
+                "options": {
+                    "nullable": true,
+                    "primary": false,
+                    "identity": false,
+                    "readOnly": false
+                }
+            },
+            {
+                "output": false,
+                "name": "missed",
+                "type": "int",
+                "valueType": "msg",
+                "value": "payload.missed",
+                "options": {
+                    "nullable": true,
+                    "primary": false,
+                    "identity": false,
+                    "readOnly": false
+                }
+            },
+            {
+                "output": false,
+                "name": "flag",
+                "type": "VarChar(20)",
+                "valueType": "msg",
+                "value": "payload.qualityFlag",
+                "options": {
+                    "nullable": true,
+                    "primary": false,
+                    "identity": false,
+                    "readOnly": false
+                }
+            }
+        ],
+        "x": 640,
+        "y": 140,
+        "wires": [
+            []
+        ]
+    },
+    {
+        "id": "13af165867075afd",
+        "type": "catch",
+        "z": "868db7af9bd962ec",
+        "name": "",
+        "scope": null,
+        "uncaught": false,
+        "x": 120,
+        "y": 40,
+        "wires": [
+            [
+                "1e9a31c6e5cc0cb7"
+            ]
+        ]
+    },
+    {
+        "id": "1e9a31c6e5cc0cb7",
+        "type": "debug",
+        "z": "868db7af9bd962ec",
+        "name": "debug 3",
+        "active": true,
+        "tosidebar": true,
+        "console": false,
+        "tostatus": false,
+        "complete": "false",
+        "statusVal": "",
+        "statusType": "auto",
+        "x": 300,
+        "y": 40,
+        "wires": []
+    },
+    {
+        "id": "78a8dcd4b85a1ef6",
+        "type": "MSSQL",
+        "z": "868db7af9bd962ec",
+        "mssqlCN": "d2f8adcac133292d",
+        "name": "",
+        "outField": "payload",
+        "returnType": 0,
+        "throwErrors": 1,
+        "query": "INSERT INTO dbo.StateEvents (RunId, StateId, StepId, ErrorId)\r\nVALUES (@runId, @state, @step, @error);",
+        "modeOpt": "queryMode",
+        "modeOptType": "query",
+        "queryOpt": "payload",
+        "queryOptType": "editor",
+        "paramsOpt": "",
+        "paramsOptType": "editor",
+        "rows": "rows",
+        "rowsType": "msg",
+        "parseMustache": true,
+        "params": [
+            {
+                "output": false,
+                "name": "runId",
+                "type": "VarChar(30)",
+                "valueType": "msg",
+                "value": "payload.runId",
+                "options": {
+                    "nullable": true,
+                    "primary": false,
+                    "identity": false,
+                    "readOnly": false
+                }
+            },
+            {
+                "output": false,
+                "name": "state",
+                "type": "int",
+                "valueType": "msg",
+                "value": "payload.state",
+                "options": {
+                    "nullable": true,
+                    "primary": false,
+                    "identity": false,
+                    "readOnly": false
+                }
+            },
+            {
+                "output": false,
+                "name": "step",
+                "type": "int",
+                "valueType": "msg",
+                "value": "payload.step",
+                "options": {
+                    "nullable": true,
+                    "primary": false,
+                    "identity": false,
+                    "readOnly": false
+                }
+            },
+            {
+                "output": false,
+                "name": "error",
+                "type": "int",
+                "valueType": "msg",
+                "value": "payload.errorId",
+                "options": {
+                    "nullable": true,
+                    "primary": false,
+                    "identity": false,
+                    "readOnly": false
+                }
+            }
+        ],
+        "x": 640,
+        "y": 320,
+        "wires": [
+            []
+        ]
+    },
+    {
+        "id": "720caf6f5e88b374",
+        "type": "link out",
+        "z": "868db7af9bd962ec",
+        "name": "link out 1",
+        "mode": "link",
+        "links": [
+            "cs01dashlin"
+        ],
+        "x": 265,
+        "y": 360,
+        "wires": []
+    },
+    {
+        "id": "4b4d2210ccb4a716",
+        "type": "link in",
+        "z": "868db7af9bd962ec",
+        "name": "link in 1",
+        "links": [
+            "cs01dashlw"
+        ],
+        "x": 185,
+        "y": 500,
+        "wires": [
+            [
+                "ac7ee65553375fcf"
+            ]
+        ]
+    },
+    {
+        "id": "ac7ee65553375fcf",
+        "type": "s7 out",
+        "z": "868db7af9bd962ec",
+        "endpoint": "9ec4eb3d59991315",
+        "variable": "simSettleTimeMs",
+        "name": "simSettleTimeMs",
+        "x": 410,
+        "y": 500,
+        "wires": []
+    },
+    {
+        "id": "755a3aec225ebd0e",
+        "type": "mqtt out",
+        "z": "868db7af9bd962ec",
+        "name": "",
+        "topic": "factory/cairo/converge/plc01/state",
+        "qos": "1",
+        "retain": "",
+        "respTopic": "",
+        "contentType": "",
+        "userProps": "",
+        "correl": "",
+        "expiry": "",
+        "broker": "6b87138100eaaa57",
+        "x": 700,
+        "y": 380,
+        "wires": []
+    },
+    {
+        "id": "5b084ddf06b11c9d",
+        "type": "mqtt out",
+        "z": "868db7af9bd962ec",
+        "name": "",
+        "topic": "factory/cairo/converge/plc01/pallet",
+        "qos": "1",
+        "retain": "",
+        "respTopic": "",
+        "contentType": "",
+        "userProps": "",
+        "correl": "",
+        "expiry": "",
+        "broker": "6b87138100eaaa57",
+        "x": 700,
+        "y": 80,
+        "wires": []
+    },
+    {
+        "id": "add4492e84784792",
+        "type": "mqtt in",
+        "z": "868db7af9bd962ec",
+        "name": "",
+        "topic": "factory/cairo/converge/#",
+        "qos": "1",
+        "datatype": "auto-detect",
+        "broker": "6b87138100eaaa57",
+        "nl": false,
+        "rap": true,
+        "rh": 0,
+        "inputs": 0,
+        "x": 820,
+        "y": 200,
+        "wires": [
+            [
+                "ae4108cd3477c57d"
+            ]
+        ]
+    },
+    {
+        "id": "ae4108cd3477c57d",
+        "type": "debug",
+        "z": "868db7af9bd962ec",
+        "name": "debug 4",
+        "active": true,
+        "tosidebar": true,
+        "console": false,
+        "tostatus": false,
+        "complete": "false",
+        "statusVal": "",
+        "statusType": "auto",
+        "x": 1020,
+        "y": 200,
+        "wires": []
+    },
+    {
+        "id": "ae62246954c2cb24",
+        "type": "change",
+        "z": "868db7af9bd962ec",
+        "name": "Add timestamp",
+        "rules": [
+            {
+                "t": "set",
+                "p": "payload.ts",
+                "pt": "msg",
+                "to": "$now()",
+                "tot": "jsonata"
+            }
+        ],
+        "action": "",
+        "property": "",
+        "from": "",
+        "to": "",
+        "reg": false,
+        "x": 440,
+        "y": 80,
+        "wires": [
+            [
+                "5b084ddf06b11c9d"
+            ]
+        ]
+    },
+    {
+        "id": "339a2587fde34196",
+        "type": "change",
+        "z": "868db7af9bd962ec",
+        "name": "Add timestamp",
+        "rules": [
+            {
+                "t": "set",
+                "p": "payload.ts",
+                "pt": "msg",
+                "to": "$now()",
+                "tot": "jsonata"
+            }
+        ],
+        "action": "",
+        "property": "",
+        "from": "",
+        "to": "",
+        "reg": false,
+        "x": 440,
+        "y": 380,
+        "wires": [
+            [
+                "755a3aec225ebd0e"
+            ]
+        ]
+    },
+    {
+        "id": "cs01dashlin",
+        "type": "link in",
+        "z": "cs01dashtab",
+        "name": "PLC data",
+        "links": [
+            "720caf6f5e88b374"
+        ],
+        "x": 115,
+        "y": 120,
+        "wires": [
+            [
+                "cs01dashfn"
+            ]
+        ]
+    },
+    {
+        "id": "cs01dashfn",
+        "type": "function",
+        "z": "cs01dashtab",
+        "name": "Edge KPIs",
+        "func": "// Edge KPIs: input = every reading of \"s7 in\" (All variables). Output 1: dashboard, 2: chart, 3: MQTT\n// ---- Baseline from dbo.PalletEvents ----\nconst IDEAL_MS = { 1: 7785, 2: 15178 };  // measured 2026-12-28: 38 and 36 pallets, settle = 500 ms\nconst IDEAL_CROSS_MS = 7400;             // average transfer time on line 2\nconst DRIFT = 1.10;                      // 110 % of the baseline = slow\nconst LIMIT = 1.30;                      // 130 % = maintenance limit (assumption)\nconst MIN_SLOPE_MS = 20;                 // smaller trend per pallet is treated as noise\nconst FAULTS = { 32769: 'Emergency stop', 32770: 'Inline path not clear', 32771: 'Inline pallet late',\n    32772: 'Pallet not on transfer', 32773: 'Crossing not finished', 32774: 'Discharge not finished', 32775: 'Exit sensor blocked' };\nconst STATES = { 1: 'Clearing', 2: 'Stopped', 3: 'Starting', 4: 'Idle', 5: 'Suspended', 6: 'Execute', 7: 'Stopping',\n    8: 'Aborting', 9: 'Aborted', 10: 'Holding', 11: 'Held', 12: 'Unholding', 13: 'Suspending', 14: 'Unsuspending', 15: 'Resetting', 16: 'Completing', 17: 'Complete' };\n\nif (msg.topic === 'reset') { context.set('s', null); return null; }\nconst d = msg.payload;\nconst now = Date.now();\nconst s = context.get('s') || { planned: 0, exec: 0, down: 0, repairs: 0, inFault: false, count: 0, good: 0, missed: 0,\n    idealSum: 0, hist: { 1: [], 2: [] }, faults: {}, lastSent: 0, lastMqtt: 0 };\n\n// ---- Time in every state (pause of the simulation is not planned time) ----\nif (s.t) {\n    const dt = now - s.t;\n    if (dt < 5000 && ![5, 13, 14].includes(d.stateCurrent)) {\n        s.planned += dt;\n        if (d.stateCurrent === 6) s.exec += dt;\n        if (s.inFault) s.down += dt;\n    }\n}\ns.t = now;\n\n// ---- Faults: from the fault until the station runs again ----\nif (d.errorId !== 0 && s.err === 0) { s.inFault = true; s.faults[d.errorId] = (s.faults[d.errorId] || 0) + 1; }\nif (s.inFault && d.errorId === 0 && d.stateCurrent === 6) { s.inFault = false; s.repairs++; }\ns.err = d.errorId;\n\n// ---- Finished pallet ----\nlet chart = null;\nif (s.seq !== undefined && d.palletSeq > s.seq) {\n    s.count += d.palletSeq - s.seq;\n    s.missed += d.palletSeq - s.seq - 1;\n    if (IDEAL_MS[d.lineId]) {\n        s.idealSum += IDEAL_MS[d.lineId];\n        if (!d.wasInterrupted) {\n            s.good++;\n            s.hist[d.lineId].push({ c: d.cycleTimeMs, x: d.crossTimeMs });\n            if (s.hist[d.lineId].length > 8) s.hist[d.lineId].shift();\n            chart = { topic: 'Line ' + d.lineId, payload: d.cycleTimeMs / 1000 };\n        }\n    }\n}\ns.seq = d.palletSeq;\ncontext.set('s', s);\nif (now - s.lastSent < 1000 && !chart) return null;\ns.lastSent = now;\n\n// ---- 1. Descriptive ----\nconst avg = (a) => a.reduce((x, y) => x + y, 0) / a.length;\nconst sma = (line, key) => s.hist[line].length ? avg(s.hist[line].slice(-5).map((p) => p[key])) : null;\nconst pct = (v) => v === null ? null : Math.round(v * 1000) / 10;\nconst sec = (v) => v === null ? null : Math.round(v / 100) / 10;\nconst enough = s.count >= 4;             // too few pallets give a misleading performance\nconst availability = s.planned ? s.exec / s.planned : null;\nconst performance = enough && s.exec ? Math.min(1, s.idealSum / s.exec) : null;\nconst sma1 = sma(1, 'c'), sma2 = sma(2, 'c');\nconst totalFaults = Object.values(s.faults).reduce((a, b) => a + b, 0);\n\n// ---- 2. Diagnostic: every line is compared with its own baseline ----\nconst r1 = sma1 ? sma1 / IDEAL_MS[1] : 1, r2 = sma2 ? sma2 / IDEAL_MS[2] : 1;\nlet finding = 'Both lines run at their normal speed', level = 'ok';\nif (r2 > DRIFT) {\n    const share = (sma(2, 'x') - IDEAL_CROSS_MS) / (sma2 - IDEAL_MS[2]);\n    finding = 'Line 2 is ' + Math.round((r2 - 1) * 100) + '% slower. Probable cause: ' +\n        (share > 0.7 ? 'transfer mechanism (' + Math.round(Math.min(1, share) * 100) + '% of the delay)' : 'entry or exit conveyor');\n    level = r2 >= LIMIT ? 'bad' : 'warn';\n} else if (r1 > DRIFT) {\n    finding = 'Line 1 is ' + Math.round((r1 - 1) * 100) + '% slower. Probable cause: entry or exit conveyor';\n    level = r1 >= LIMIT ? 'bad' : 'warn';\n}\n\n// ---- 3. Predictive: linear trend of the last line 2 cycles ----\nlet palletsToLimit = null, slope = 0;\nconst h = s.hist[2].map((p) => p.c);\nif (h.length >= 5) {\n    const mx = (h.length - 1) / 2, my = avg(h);\n    slope = h.reduce((a, y, i) => a + (i - mx) * (y - my), 0) / h.reduce((a, y, i) => a + (i - mx) ** 2, 0);\n    const current = my + slope * mx;\n    if (slope > MIN_SLOPE_MS) palletsToLimit = Math.max(0, Math.ceil((LIMIT * IDEAL_MS[2] - current) / slope));\n}\n\n// ---- 4. Prescriptive ----\nlet action = 'Continue normal operation';\nif (d.errorId !== 0) { action = 'Clear the cause: ' + (FAULTS[d.errorId] || 'fault') + '. Then Reset, Reset, Start'; level = 'bad'; }\nelse if (r2 >= LIMIT) action = 'Stop at the end of the cycle and inspect the transfer of line 2';\nelse if (palletsToLimit !== null && palletsToLimit <= 10) { action = palletsToLimit === 0 ? 'The trend has reached the limit: inspect the transfer of line 2 now' : 'Plan the transfer inspection now: limit in about ' + palletsToLimit + ' line 2 pallets'; if (level === 'ok') level = 'warn'; }\nelse if (level !== 'ok') action = 'Plan an inspection at the next break';\n\nif (level === 'ok' && d.stateCurrent !== 6) level = 'idle';\nconst k = {\n    state: STATES[d.stateCurrent] || String(d.stateCurrent), stateId: d.stateCurrent, level, error: FAULTS[d.errorId] || null,\n    availability: pct(availability), performance: pct(performance), quality: 100,   // no rejects in the scene: assumption\n    oee: performance === null ? null : pct(availability * performance),\n    pallets: s.count, perHour: enough && s.planned ? Math.round(s.count / (s.planned / 3600000)) : null, missed: s.missed,\n    line1: sec(sma1), line2: sec(sma2), limit2: sec(LIMIT * IDEAL_MS[2]), settle: d.simSettleTimeMs,\n    faults: totalFaults, mttr: s.repairs ? sec(s.down / s.repairs) : null,\n    faultList: Object.entries(s.faults).map(([id, n]) => ({ name: FAULTS[id] || id, n })).sort((a, b) => b.n - a.n),\n    finding, trend: Math.round(slope), palletsToLimit, action\n};\nlet mqtt = null;\nif (now - s.lastMqtt >= 10000) { s.lastMqtt = now; mqtt = { topic: 'factory/cairo/converge/plc01/analytics', payload: { ts: new Date(now).toISOString(), ...k } }; }\nreturn [{ payload: k }, chart, mqtt];\n",
+        "outputs": 3,
+        "timeout": 0,
+        "noerr": 0,
+        "initialize": "",
+        "finalize": "",
+        "libs": [],
+        "x": 300,
+        "y": 120,
+        "wires": [
+            [
+                "cs01dashtpl"
+            ],
+            [
+                "cs01dashch"
+            ],
+            [
+                "cs01dashlmq",
+                "d2d7cd9c866885f8"
+            ]
+        ]
+    },
+    {
+        "id": "cs01dashtpl",
+        "type": "ui-template",
+        "z": "cs01dashtab",
+        "group": "cs01dashg1",
+        "page": "",
+        "ui": "",
+        "name": "KPI screen",
+        "order": 1,
+        "width": 0,
+        "height": 0,
+        "head": "",
+        "format": "<template>\n  <div v-if=\"k\" class=\"cs\">\n    <div :class=\"['bar', k.level]\"><b>{{ k.state }}</b><span>{{ k.error || k.finding }}</span></div>\n    <div class=\"tiles\">\n      <div v-for=\"t in tiles\" :key=\"t.n\" class=\"tile\"><small>{{ t.n }}</small><strong>{{ t.v }}</strong><small>{{ t.s }}</small></div>\n    </div>\n    <div class=\"cards\">\n      <div class=\"card\"><h4>Descriptive: what is happening?</h4>\n        <p>Line 1 average cycle: <b>{{ show(k.line1, ' s') }}</b></p><p>Line 2 average cycle: <b>{{ show(k.line2, ' s') }}</b></p></div>\n      <div class=\"card\"><h4>Diagnostic: why?</h4><p>{{ k.finding }}</p>\n        <p v-for=\"f in k.faultList\" :key=\"f.name\">{{ f.name }}: <b>{{ f.n }}</b></p></div>\n      <div class=\"card\"><h4>Predictive: what comes next?</h4>\n        <p v-if=\"k.palletsToLimit !== null\">Line 2 reaches {{ k.limit2 }} s in about <b>{{ k.palletsToLimit }}</b> pallets</p>\n        <p v-else>No upward trend on line 2</p><p>Trend: <b>{{ k.trend }} ms</b> per pallet</p></div>\n      <div :class=\"['card', 'act', k.level]\"><h4>Prescriptive: what to do?</h4><p><b>{{ k.action }}</b></p></div>\n    </div>\n  </div>\n  <div v-else class=\"cs\">Waiting for data from the PLC...</div>\n</template>\n<script>\nexport default {\n  computed: {\n    k () { return this.msg && this.msg.payload && this.msg.payload.state ? this.msg.payload : null },\n    tiles () {\n      const k = this.k\n      return [\n        { n: 'OEE', v: this.show(k.oee, '%'), s: 'Quality 100% (assumed)' },\n        { n: 'Availability', v: this.show(k.availability, '%'), s: 'running / planned time' },\n        { n: 'Performance', v: this.show(k.performance, '%'), s: 'against the baseline' },\n        { n: 'Throughput', v: this.show(k.perHour, '/h'), s: k.pallets + ' pallets' },\n        { n: 'Faults', v: k.faults, s: 'MTTR ' + this.show(k.mttr, ' s') },\n        { n: 'Missed', v: k.missed, s: 'lost messages' }\n      ]\n    }\n  },\n  methods: { show (v, u) { return v === null || v === undefined ? '--' : v + u } }\n}\n</script>\n<style scoped>\n.cs { font-size: 15px; color: #1f2a33; }\n.bar { display: flex; gap: 16px; align-items: center; padding: 12px 16px; border-radius: 6px; color: #fff; background: #1f7a4d; }\n.bar b { font-size: 20px; }\n.bar.idle { background: #51606c; } .bar.warn { background: #9a5b00; } .bar.bad { background: #b3261e; }\n.tiles { display: grid; grid-template-columns: repeat(auto-fit, minmax(130px, 1fr)); gap: 10px; margin: 12px 0; }\n.tile { background: #eef2f5; border-radius: 6px; padding: 10px 14px; display: flex; flex-direction: column; }\n.tile strong { font-size: 27px; line-height: 1.25; } .tile small { color: #51606c; }\n.cards { display: grid; grid-template-columns: repeat(auto-fit, minmax(230px, 1fr)); gap: 10px; }\n.card { border: 1px solid #cfd8df; border-radius: 6px; padding: 12px 14px; }\n.card h4 { margin: 0 0 6px; font-size: 14px; color: #51606c; } .card p { margin: 3px 0; }\n.act.ok { background: #e7f4ec; } .act.warn { background: #fdf0da; } .act.bad { background: #fbe5e3; }\n</style>\n",
+        "storeOutMessages": true,
+        "passthru": false,
+        "resendOnRefresh": true,
+        "templateScope": "local",
+        "className": "",
+        "x": 510,
+        "y": 80,
+        "wires": [
+            []
+        ]
+    },
+    {
+        "id": "cs01dashch",
+        "type": "ui-chart",
+        "z": "cs01dashtab",
+        "group": "cs01dashg2",
+        "name": "Cycle chart",
+        "label": "",
+        "order": 1,
+        "chartType": "line",
+        "category": "topic",
+        "categoryType": "msg",
+        "xAxisLabel": "",
+        "xAxisProperty": "",
+        "xAxisPropertyType": "timestamp",
+        "xAxisType": "time",
+        "xAxisFormat": "",
+        "xAxisFormatType": "auto",
+        "xmin": "",
+        "xmax": "",
+        "yAxisLabel": "seconds",
+        "yAxisProperty": "payload",
+        "yAxisPropertyType": "msg",
+        "ymin": "0",
+        "ymax": "",
+        "bins": 10,
+        "action": "append",
+        "stackSeries": false,
+        "pointShape": "circle",
+        "pointRadius": 4,
+        "showLegend": true,
+        "removeOlder": 1,
+        "removeOlderUnit": "3600",
+        "removeOlderPoints": "",
+        "colors": [
+            "#1f6f8b",
+            "#c2570c",
+            "#ff7f0e",
+            "#2ca02c",
+            "#a347e1",
+            "#d62728",
+            "#ff9896",
+            "#9467bd",
+            "#c5b0d5"
+        ],
+        "textColor": [
+            "#444444"
+        ],
+        "textColorDefault": false,
+        "gridColor": [
+            "#e5e5e5"
+        ],
+        "gridColorDefault": true,
+        "width": 8,
+        "height": 6,
+        "className": "",
+        "interpolation": "linear",
+        "x": 510,
+        "y": 120,
+        "wires": [
+            []
+        ]
+    },
+    {
+        "id": "cs01dashlmq",
+        "type": "link out",
+        "z": "cs01dashtab",
+        "name": "MQTT analytics",
+        "mode": "link",
+        "links": [],
+        "x": 455,
+        "y": 160,
+        "wires": []
+    },
+    {
+        "id": "cs01dashsl",
+        "type": "ui-slider",
+        "z": "cs01dashtab",
+        "group": "cs01dashg3",
+        "name": "Wear",
+        "label": "Settle time (ms)",
+        "tooltip": "500 = healthy, 3000 = worn",
+        "order": 1,
+        "width": 0,
+        "height": 0,
+        "passthru": false,
+        "outs": "end",
+        "topic": "wear",
+        "topicType": "str",
+        "thumbLabel": "always",
+        "showTicks": "always",
+        "min": 500,
+        "max": 3000,
+        "step": 100,
+        "className": "",
+        "iconPrepend": "",
+        "iconAppend": "",
+        "color": "",
+        "colorTrack": "",
+        "colorThumb": "",
+        "showTextField": false,
+        "x": 110,
+        "y": 240,
+        "wires": [
+            [
+                "cs01dashlw"
+            ]
+        ]
+    },
+    {
+        "id": "cs01dashlw",
+        "type": "link out",
+        "z": "cs01dashtab",
+        "name": "Wear to PLC",
+        "mode": "link",
+        "links": [
+            "4b4d2210ccb4a716"
+        ],
+        "x": 255,
+        "y": 240,
+        "wires": []
+    },
+    {
+        "id": "cs01dashbt",
+        "type": "ui-button",
+        "z": "cs01dashtab",
+        "group": "cs01dashg3",
+        "name": "Reset KPIs",
+        "label": "Reset KPIs",
+        "order": 2,
+        "width": 0,
+        "height": 0,
+        "emulateClick": false,
+        "tooltip": "",
+        "color": "",
+        "bgcolor": "",
+        "className": "",
+        "icon": "",
+        "iconPosition": "left",
+        "payload": "",
+        "payloadType": "str",
+        "topic": "reset",
+        "topicType": "str",
+        "buttonColor": "",
+        "textColor": "",
+        "iconColor": "",
+        "enableClick": true,
+        "x": 110,
+        "y": 180,
+        "wires": [
+            [
+                "cs01dashfn"
+            ]
+        ]
+    },
+    {
+        "id": "cs01dashcm",
+        "type": "comment",
+        "z": "cs01dashtab",
+        "name": "1) s7 in -> Edge KPIs   2) Wear -> s7 out (simSettleTimeMs)",
+        "info": "",
+        "x": 290,
+        "y": 40,
+        "wires": []
+    },
+    {
+        "id": "d2d7cd9c866885f8",
+        "type": "mqtt out",
+        "z": "cs01dashtab",
+        "name": "",
+        "topic": "",
+        "qos": "1",
+        "retain": "",
+        "respTopic": "",
+        "contentType": "",
+        "userProps": "",
+        "correl": "",
+        "expiry": "",
+        "broker": "6b87138100eaaa57",
+        "x": 470,
+        "y": 220,
+        "wires": []
+    },
+    {
+        "id": "2daf7c1659017985",
+        "type": "global-config",
+        "env": [],
+        "modules": {
+            "node-red-contrib-s7": "3.1.3",
+            "node-red-contrib-mssql-plus": "0.13.1",
+            "@flowfuse/node-red-dashboard": "1.41.0"
+        }
+    }
+]

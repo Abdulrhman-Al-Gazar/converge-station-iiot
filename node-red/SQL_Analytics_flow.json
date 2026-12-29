@@ -1,0 +1,201 @@
+[
+ {
+  "id": "cs02sqltab",
+  "type": "tab",
+  "label": "SQL Analytics",
+  "disabled": false,
+  "info": "Micro-batch KPIs from SQL history every 30 s, and frozen data check. Read only: never writes to the PLC."
+ },
+ {
+  "id": "cs02sqlcm",
+  "type": "comment",
+  "z": "cs02sqltab",
+  "name": "1) choose the MSSQL connection   2) choose the MQTT server   3) tick PLC data in the link in",
+  "info": "",
+  "x": 350,
+  "y": 40,
+  "wires": []
+ },
+ {
+  "id": "cs02sqlin",
+  "type": "inject",
+  "z": "cs02sqltab",
+  "name": "Every 30 s",
+  "props": [
+   {
+    "p": "topic",
+    "vt": "str"
+   }
+  ],
+  "repeat": "30",
+  "crontab": "",
+  "once": true,
+  "onceDelay": "3",
+  "topic": "batch",
+  "x": 120,
+  "y": 120,
+  "wires": [
+   [
+    "cs02sqlq"
+   ]
+  ]
+ },
+ {
+  "id": "cs02sqlq",
+  "type": "MSSQL",
+  "z": "cs02sqltab",
+  "mssqlCN": "",
+  "name": "KPIs last 30 min",
+  "outField": "payload",
+  "returnType": 0,
+  "throwErrors": 1,
+  "query": "DECLARE @run VARCHAR(30), @end DATETIME2(3), @from DATETIME2(3);\nSELECT TOP 1 @run = RunId, @end = EventTimeUtc FROM dbo.PalletEvents ORDER BY PalletEventId DESC;\nSET @from = DATEADD(MINUTE, -30, @end);\n\nWITH StateSpan AS (\n    SELECT StateId, EventTimeUtc AS T0,\n           COALESCE(LEAD(EventTimeUtc) OVER (ORDER BY StateEventId), @end) AS T1\n    FROM dbo.StateEvents\n    WHERE RunId = @run\n), Clipped AS (\n    SELECT StateId,\n           CASE WHEN T0 < @from THEN @from ELSE T0 END AS T0,\n           CASE WHEN T1 > @end THEN @end ELSE T1 END AS T1\n    FROM StateSpan\n    WHERE T0 < @end AND T1 > @from\n), TimeSums AS (\n    SELECT SUM(CASE WHEN StateId = 6 THEN DATEDIFF(MILLISECOND, T0, T1) ELSE 0 END) AS ExecMs,\n           SUM(CASE WHEN StateId NOT IN (5, 13, 14) THEN DATEDIFF(MILLISECOND, T0, T1) ELSE 0 END) AS PlannedMs\n    FROM Clipped\n), Pallets AS (\n    SELECT COUNT(*) AS Pallets,\n           SUM(MissedBefore) AS Missed,\n           SUM(CASE LineId WHEN 1 THEN 7785 WHEN 2 THEN 15178 ELSE 0 END) AS IdealMs\n    FROM dbo.PalletEvents\n    WHERE RunId = @run AND EventTimeUtc > @from AND EventTimeUtc <= @end\n), LastCycles AS (\n    SELECT CAST(9 - R AS FLOAT) AS X, CAST(CycleTimeMs AS FLOAT) AS Y\n    FROM (SELECT CycleTimeMs, ROW_NUMBER() OVER (ORDER BY PalletEventId DESC) AS R\n          FROM dbo.PalletEvents\n          WHERE RunId = @run AND LineId = 2 AND QualityFlag = 'GOOD') AS Q\n    WHERE R <= 8\n), Trend AS (\n    SELECT COUNT(*) AS N, AVG(X) AS Mx, AVG(Y) AS My, MAX(X) AS Xmax,\n           (COUNT(*) * SUM(X * Y) - SUM(X) * SUM(Y)) / NULLIF(COUNT(*) * SUM(X * X) - SUM(X) * SUM(X), 0) AS Slope\n    FROM LastCycles\n)\nSELECT @run AS RunId, p.Pallets, p.Missed,\n       ROUND(100.0 * t.ExecMs / NULLIF(t.PlannedMs, 0), 1) AS Availability_Pct,\n       ROUND(100.0 * p.IdealMs / NULLIF(t.ExecMs, 0), 1) AS Performance_Pct,\n       ROUND(100.0 * p.IdealMs / NULLIF(t.PlannedMs, 0), 1) AS OEE_Pct,\n       ROUND((r.My + r.Slope * (r.Xmax - r.Mx)) / 1000.0, 2) AS Line2_Now_s,\n       ROUND(r.Slope, 0) AS Trend_ms_per_pallet,\n       CASE WHEN r.N < 5 OR r.Slope <= 20 THEN NULL\n            WHEN r.My + r.Slope * (r.Xmax - r.Mx) >= 1.3 * 15178 THEN 0\n            ELSE CEILING((1.3 * 15178 - (r.My + r.Slope * (r.Xmax - r.Mx))) / r.Slope) END AS RUL_Pallets\nFROM Pallets AS p CROSS JOIN TimeSums AS t CROSS JOIN Trend AS r;",
+  "modeOpt": "queryMode",
+  "modeOptType": "query",
+  "queryOpt": "payload",
+  "queryOptType": "editor",
+  "paramsOpt": "queryParams",
+  "paramsOptType": "none",
+  "rows": "rows",
+  "rowsType": "msg",
+  "parseMustache": false,
+  "params": [],
+  "x": 310,
+  "y": 120,
+  "wires": [
+   [
+    "cs02sqlf"
+   ]
+  ]
+ },
+ {
+  "id": "cs02sqlf",
+  "type": "function",
+  "z": "cs02sqltab",
+  "name": "Format KPIs",
+  "func": "// SQL result -> one MQTT message. No row = nothing to send\nconst row = Array.isArray(msg.payload) ? msg.payload[0] : null;\nif (!row || !row.RunId) { node.status({ fill: 'grey', shape: 'ring', text: 'no data' }); return null; }\nconst num = (v) => v === null || v === undefined ? null : Number(v);\nconst rul = num(row.RUL_Pallets);\nconst payload = {\n    ts: new Date().toISOString(), source: 'SQL micro-batch', windowMin: 30, runId: row.RunId,\n    pallets: num(row.Pallets), missed: num(row.Missed),\n    availability: num(row.Availability_Pct), performance: num(row.Performance_Pct), oee: num(row.OEE_Pct),\n    line2Now: num(row.Line2_Now_s), trend: num(row.Trend_ms_per_pallet), palletsToLimit: rul,\n    action: rul === null ? 'No upward trend' : rul <= 10 ? 'Plan the transfer inspection now' : 'Keep watching the trend'\n};\nnode.status({ fill: 'green', shape: 'dot', text: 'OEE ' + payload.oee + ' %' });\nreturn { topic: 'factory/cairo/converge/plc01/kpi_batch', payload };",
+  "outputs": 1,
+  "timeout": 0,
+  "noerr": 0,
+  "initialize": "",
+  "finalize": "",
+  "libs": [],
+  "x": 490,
+  "y": 120,
+  "wires": [
+   [
+    "cs02sqlm",
+    "cs02sqld"
+   ]
+  ]
+ },
+ {
+  "id": "cs02sqlli",
+  "type": "link in",
+  "z": "cs02sqltab",
+  "name": "PLC data check",
+  "links": [],
+  "x": 125,
+  "y": 220,
+  "wires": [
+   [
+    "cs02sqlh"
+   ]
+  ]
+ },
+ {
+  "id": "cs02sqltk",
+  "type": "inject",
+  "z": "cs02sqltab",
+  "name": "Every 2 s",
+  "props": [
+   {
+    "p": "topic",
+    "vt": "str"
+   }
+  ],
+  "repeat": "2",
+  "crontab": "",
+  "once": true,
+  "onceDelay": "3",
+  "topic": "tick",
+  "x": 120,
+  "y": 280,
+  "wires": [
+   [
+    "cs02sqlh"
+   ]
+  ]
+ },
+ {
+  "id": "cs02sqlh",
+  "type": "function",
+  "z": "cs02sqltab",
+  "name": "Frozen data check",
+  "func": "// Frozen data check: the PLC heartbeat must change every second\nconst LIMIT_S = 5;\nconst now = Date.now();\nconst s = context.get('s') || { value: null, changed: now, status: '' };\nif (msg.topic !== 'tick') {\n    const h = msg.payload && msg.payload.heartbeat;\n    if (h !== undefined && h !== s.value) { s.value = h; s.changed = now; }\n}\nconst age = Math.round((now - s.changed) / 1000);\nconst status = age > LIMIT_S ? 'FROZEN' : (s.value === null ? '' : 'OK');\nconst isNew = status !== '' && status !== s.status;\nif (isNew) s.status = status;\ncontext.set('s', s);\nif (!isNew) return null;\nnode.status(status === 'OK' ? { fill: 'green', shape: 'dot', text: 'PLC data OK' } : { fill: 'red', shape: 'dot', text: 'PLC data frozen' });\nreturn { topic: 'factory/cairo/converge/plc01/health', payload: { ts: new Date(now).toISOString(), status, heartbeat: s.value, ageSec: age,\n    action: status === 'OK' ? 'None' : 'Do not trust the values: check the PLC and the S7 connection' } };",
+  "outputs": 1,
+  "timeout": 0,
+  "noerr": 0,
+  "initialize": "",
+  "finalize": "",
+  "libs": [],
+  "x": 310,
+  "y": 240,
+  "wires": [
+   [
+    "cs02sqlm",
+    "cs02sqld"
+   ]
+  ]
+ },
+ {
+  "id": "cs02sqlm",
+  "type": "mqtt out",
+  "z": "cs02sqltab",
+  "name": "To Mosquitto",
+  "topic": "",
+  "qos": "1",
+  "retain": "false",
+  "respTopic": "",
+  "contentType": "",
+  "userProps": "",
+  "correl": "",
+  "expiry": "",
+  "broker": "",
+  "x": 700,
+  "y": 160,
+  "wires": []
+ },
+ {
+  "id": "cs02sqld",
+  "type": "debug",
+  "z": "cs02sqltab",
+  "name": "debug SQL",
+  "active": true,
+  "tosidebar": true,
+  "console": false,
+  "tostatus": false,
+  "complete": "true",
+  "targetType": "full",
+  "statusVal": "",
+  "statusType": "auto",
+  "x": 700,
+  "y": 220,
+  "wires": []
+ },
+ {
+  "id": "cs02sqlct",
+  "type": "catch",
+  "z": "cs02sqltab",
+  "name": "",
+  "scope": null,
+  "uncaught": false,
+  "x": 520,
+  "y": 280,
+  "wires": [
+   [
+    "cs02sqld"
+   ]
+  ]
+ }
+]

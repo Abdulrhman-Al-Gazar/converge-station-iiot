@@ -1,0 +1,19 @@
+# Mosquitto on the edge PC: local broker + bridge to EMQX Cloud.
+# Copy to mosquitto.conf and fill in your own values. Never commit the real file.
+listener 1883 127.0.0.1
+allow_anonymous false
+password_file <path-to-your-password-file>
+persistence true
+
+connection emqx-cloud
+address <host>.emqxsl.com:8883
+bridge_cafile C:\mosquitto\certs\emqx-ca.crt
+bridge_protocol_version mqttv311
+remote_clientid converge-edge-01
+remote_username converge_edge
+remote_password <secret>
+cleansession false
+try_private false
+notifications false
+max_queued_messages 10000
+topic factory/cairo/converge/plc01/# out 1

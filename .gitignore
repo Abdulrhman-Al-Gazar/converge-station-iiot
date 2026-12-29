@@ -1,0 +1,8 @@
+# Secrets: never commit
+flows_cred.json
+.config.*.json
+mosquitto.conf
+passwd
+*.crt
+*.key
+.env

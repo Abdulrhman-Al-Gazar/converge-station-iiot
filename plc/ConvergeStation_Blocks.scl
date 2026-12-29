@@ -1,0 +1,747 @@
+TYPE "typeDiagnostics"
+VERSION : 0.1
+   STRUCT
+      error : Bool;               // TRUE while a fault is active, latched until Clear
+      warning : Bool;             // TRUE while a non-blocking condition is active
+      errorId : Word;             // Code of the first active fault, 0 = none
+      status : Word;              // Code of the current condition, for operator text
+      subFunctionStatus : Word;   // Status returned by a called system or library block
+   END_STRUCT;
+END_TYPE
+
+FUNCTION_BLOCK "ControlConvergeStation"
+{ S7_Optimized_Access := 'TRUE' }
+VERSION : 0.2
+   VAR_INPUT
+      cntrlCmd : Int;                       // 1 Reset, 2 Start, 3 Stop, 4 Hold, 5 Unhold, 6 Suspend, 7 Unsuspend, 8 Abort, 9 Clear
+      unitMode : Int := 1;                  // 1 Production, 2 Maintenance, 3 Manual (one pallet per Start)
+      isEstopOk : Bool;                     // TRUE = emergency stop not pressed
+      isStationReady : Bool;                // FALSE suspends the station (simulation paused or stopped)
+      isSceneReset : Bool;                  // TRUE: all pallets were removed, forget the step and the count
+      isEntryInlineOccupied : Bool;         // Pallet at the end of the entry conveyor in line with the exit
+      isEntryCrossOccupied : Bool;          // Pallet at the end of the entry conveyor that has to cross over
+      isXferInlineOccupied : Bool;          // Pallet on the transfer in line with the exit
+      isXferCrossOccupied : Bool;           // Pallet on the transfer of the crossing line
+      isExitOccupied : Bool;                // Pallet at the start of the exit conveyor
+      stepTimeout : Time := T#15s;          // Maximum duration of one sequence step
+      settleTime : Time := T#500ms;         // Wait before chains lift and after they lower
+      purgeTime : Time := T#4s;             // Minimum clearing time of the inline path in Starting
+      entryClearTime : Time := T#300ms;     // Entry sensor has to be free this long before the release ends
+   END_VAR
+   VAR_OUTPUT
+      stateCurrent : Int;                   // PackML state number
+      unitModeCurrent : Int;                // Active unit mode
+      stepCurrent : Int;                    // Active sequence step, 0 = no pallet in progress
+      isStateComplete : Bool;               // TRUE for one scan when an acting state finishes
+      runEntryInline : Bool;
+      runEntryCross : Bool;
+      runRollerInline : Bool;               // Rollers towards the exit, inline transfer
+      runRollerCross : Bool;                // Rollers towards the exit, crossing transfer
+      runChains : Bool;                     // Lift and move from the crossing to the inline transfer
+      runExit : Bool;
+      palletCount : DInt;                   // Pallets that left through the exit
+      diagnostics : "typeDiagnostics";
+   END_VAR
+   VAR_IN_OUT
+      cmdChangeRequest : Bool;              // Set by the caller, cleared when the command is processed
+   END_VAR
+   VAR
+      statState : Int := 2;
+      statUnitMode : Int := 1;
+      statStep : Int;
+      statStepPrevious : Int;
+      statHasServedInline : Bool;           // Last pallet came from the inline entry, used to alternate
+      statIsReleaseInline : Bool;
+      statIsReleaseCross : Bool;
+      statWasExitOccupied : Bool;
+      statIsCycleStop : Bool;               // Stop came from Execute: finish the pallet in progress
+      statIsAutoSuspended : Bool;
+      statPalletCount : DInt;
+      statDiagnostics : "typeDiagnostics";
+      instTonStep : TON_TIME;
+      instTonSettle : TON_TIME;
+      instTonPurge : TON_TIME;
+      instTonEntryClear : TON_TIME;
+      statIsEntryClear : Bool;              // Pallet has really left the entry sensor, short gaps are ignored
+   END_VAR
+   VAR_TEMP
+      tempIsValid : Bool;
+      tempIsSequence : Bool;
+      tempIsPalletDone : Bool;
+      tempFaultId : Word;
+   END_VAR
+   VAR CONSTANT
+      STATE_CLEARING : Int := 1;
+      STATE_STOPPED : Int := 2;
+      STATE_STARTING : Int := 3;
+      STATE_IDLE : Int := 4;
+      STATE_SUSPENDED : Int := 5;
+      STATE_EXECUTE : Int := 6;
+      STATE_STOPPING : Int := 7;
+      STATE_ABORTING : Int := 8;
+      STATE_ABORTED : Int := 9;
+      STATE_HOLDING : Int := 10;
+      STATE_HELD : Int := 11;
+      STATE_UNHOLDING : Int := 12;
+      STATE_SUSPENDING : Int := 13;
+      STATE_UNSUSPENDING : Int := 14;
+      STATE_RESETTING : Int := 15;
+      STATE_COMPLETING : Int := 16;
+      STATE_COMPLETE : Int := 17;
+      MODE_MAINTENANCE : Int := 2;
+      MODE_MANUAL : Int := 3;
+      STEP_SELECT : Int := 0;
+      STEP_LOAD_INLINE : Int := 10;
+      STEP_LOAD_CROSS : Int := 20;
+      STEP_SETTLE : Int := 21;
+      STEP_CROSS : Int := 22;
+      STEP_LOWER : Int := 23;
+      STEP_DISCHARGE : Int := 24;
+   END_VAR
+
+BEGIN
+(*
+ Block       : ControlConvergeStation
+ Description : Equipment Module, merges two pallet lines into one exit, one pallet at a time
+ Author      : Abdo  |  Generated by: AI agent (Claude Opus 5.6)
+ Version     : 0.2.1
+ Interface   : occupied inputs TRUE = pallet present. Call once per scan. Outputs are logical;
+               the caller maps them to line 1 / line 2.
+ Safety      : SAFETY-RELEVANT - formal review required
+               isEstopOk is a functional stop for simulation only, not a safety function.
+ errorId     : 16#8001 emergency stop          16#8002 inline path not clear in Starting
+               16#8003 inline pallet late      16#8004 crossing pallet not on transfer
+               16#8005 crossing not finished   16#8006 discharge not finished
+               16#8007 exit sensor blocked     (every fault -> Aborting)
+ status      : 16#7001 command rejected        16#7002 mode change rejected
+ Change log  :
+   0.1.0  2026-12-26  AI agent  Initial version, not tested on PLCSIM Advanced
+   0.2.0  2026-12-26  AI agent  Output stepCurrent added for the edge data collection
+   0.2.1  2026-12-28  AI agent  Fix: a short gap of the entry sensor ended the release and stranded the pallet
+*)
+
+// --- Unit mode: change only in Stopped, Idle or Aborted ---
+#statDiagnostics.warning := #statDiagnostics.status = 16#7001;
+IF #unitMode <> #statUnitMode THEN
+   IF (#unitMode >= 1) AND (#unitMode <= 3)
+      AND ((#statState = #STATE_STOPPED) OR (#statState = #STATE_IDLE) OR (#statState = #STATE_ABORTED)) THEN
+      #statUnitMode := #unitMode;
+   ELSE
+      #statDiagnostics.warning := TRUE;
+      #statDiagnostics.status := 16#7002;
+   END_IF;
+ELSIF #statDiagnostics.status = 16#7002 THEN
+   #statDiagnostics.status := 16#0000;
+END_IF;
+
+// --- Command handshake ---
+IF #cmdChangeRequest THEN
+   #tempIsValid := FALSE;
+   CASE #cntrlCmd OF
+      1: // Reset
+         IF (#statState = #STATE_STOPPED) OR (#statState = #STATE_COMPLETE) THEN
+            #statState := #STATE_RESETTING;
+            #tempIsValid := TRUE;
+         END_IF;
+      2: // Start
+         IF (#statState = #STATE_IDLE) AND (#statUnitMode <> #MODE_MAINTENANCE) THEN
+            #statState := #STATE_STARTING;
+            #tempIsValid := TRUE;
+         END_IF;
+      3: // Stop: never starts motion, finishes the pallet only when it was already moving
+         IF (#statState <> #STATE_STOPPING) AND (#statState <> #STATE_STOPPED) AND (#statState <> #STATE_CLEARING)
+            AND (#statState <> #STATE_ABORTING) AND (#statState <> #STATE_ABORTED) THEN
+            #statIsCycleStop := #statState = #STATE_EXECUTE;
+            #statState := #STATE_STOPPING;
+            #tempIsValid := TRUE;
+         END_IF;
+      4: // Hold
+         IF #statState = #STATE_EXECUTE THEN
+            #statState := #STATE_HOLDING;
+            #tempIsValid := TRUE;
+         END_IF;
+      5: // Unhold
+         IF #statState = #STATE_HELD THEN
+            #statState := #STATE_UNHOLDING;
+            #tempIsValid := TRUE;
+         END_IF;
+      6: // Suspend
+         IF #statState = #STATE_EXECUTE THEN
+            #statIsAutoSuspended := FALSE;
+            #statState := #STATE_SUSPENDING;
+            #tempIsValid := TRUE;
+         END_IF;
+      7: // Unsuspend
+         IF (#statState = #STATE_SUSPENDED) AND #isStationReady THEN
+            #statState := #STATE_UNSUSPENDING;
+            #tempIsValid := TRUE;
+         END_IF;
+      8: // Abort
+         IF (#statState <> #STATE_ABORTING) AND (#statState <> #STATE_ABORTED) THEN
+            #statState := #STATE_ABORTING;
+            #tempIsValid := TRUE;
+         END_IF;
+      9: // Clear
+         IF (#statState = #STATE_ABORTED) AND #isEstopOk THEN
+            #statState := #STATE_CLEARING;
+            #tempIsValid := TRUE;
+         END_IF;
+   END_CASE;
+   #cmdChangeRequest := FALSE;
+   IF #tempIsValid THEN
+      #statDiagnostics.warning := FALSE;
+      #statDiagnostics.status := 16#0000;
+   ELSE
+      #statDiagnostics.warning := TRUE;
+      #statDiagnostics.status := 16#7001;
+   END_IF;
+END_IF;
+
+// --- Fault detection, first fault is latched ---
+#tempFaultId := 16#0000;
+IF NOT #isEstopOk THEN
+   #tempFaultId := 16#8001;
+ELSIF #instTonStep.Q THEN
+   IF #statState = #STATE_STARTING THEN
+      #tempFaultId := 16#8002;
+   ELSIF #statStep = #STEP_LOAD_INLINE THEN
+      #tempFaultId := 16#8003;
+   ELSIF #statStep = #STEP_LOAD_CROSS THEN
+      #tempFaultId := 16#8004;
+   ELSIF #statStep = #STEP_CROSS THEN
+      #tempFaultId := 16#8005;
+   ELSIF #statStep = #STEP_DISCHARGE THEN
+      #tempFaultId := 16#8006;
+   ELSE
+      #tempFaultId := 16#8007;
+   END_IF;
+END_IF;
+IF (#tempFaultId <> 16#0000) AND (#statState <> #STATE_ABORTING) AND (#statState <> #STATE_ABORTED) THEN
+   #statDiagnostics.error := TRUE;
+   #statDiagnostics.errorId := #tempFaultId;
+   IF #tempFaultId <> 16#8001 THEN
+      // Jam: the operator clears the transfer area, so the step is no longer valid
+      #statStep := #STEP_SELECT;
+      #statIsReleaseInline := FALSE;
+      #statIsReleaseCross := FALSE;
+   END_IF;
+   #statState := #STATE_ABORTING;
+END_IF;
+
+// --- Sequence: active in Execute and while a cycle stop finishes the current pallet ---
+#tempIsPalletDone := FALSE;
+#tempIsSequence := #isStationReady AND ((#statState = #STATE_EXECUTE) OR ((#statState = #STATE_STOPPING) AND #statIsCycleStop));
+IF #tempIsSequence THEN
+   CASE #statStep OF
+      #STEP_SELECT:
+         IF (#statState = #STATE_EXECUTE) AND NOT #isExitOccupied THEN
+            IF #isXferInlineOccupied THEN
+               #statStep := #STEP_DISCHARGE;
+            ELSIF #isXferCrossOccupied THEN
+               #statStep := #STEP_SETTLE;
+            ELSIF #isEntryInlineOccupied AND (NOT #isEntryCrossOccupied OR NOT #statHasServedInline) THEN
+               #statHasServedInline := TRUE;
+               #statIsReleaseInline := TRUE;
+               #statStep := #STEP_LOAD_INLINE;
+            ELSIF #isEntryCrossOccupied THEN
+               #statHasServedInline := FALSE;
+               #statIsReleaseCross := TRUE;
+               #statStep := #STEP_LOAD_CROSS;
+            END_IF;
+         END_IF;
+      #STEP_LOAD_INLINE: // Straight through to the exit
+         IF #statIsEntryClear THEN
+            #statIsReleaseInline := FALSE;
+         END_IF;
+         #tempIsPalletDone := #statWasExitOccupied AND NOT #isExitOccupied;
+      #STEP_LOAD_CROSS: // Move onto the crossing transfer
+         IF #statIsEntryClear THEN
+            #statIsReleaseCross := FALSE;
+         END_IF;
+         IF #isXferCrossOccupied THEN
+            #statIsReleaseCross := FALSE;
+            #statStep := #STEP_SETTLE;
+         END_IF;
+      #STEP_SETTLE:
+         IF #instTonSettle.Q THEN
+            #statStep := #STEP_CROSS;
+         END_IF;
+      #STEP_CROSS: // Chains up, both transfers in the same direction
+         IF #isXferInlineOccupied THEN
+            #statStep := #STEP_LOWER;
+         END_IF;
+      #STEP_LOWER:
+         IF #instTonSettle.Q THEN
+            #statStep := #STEP_DISCHARGE;
+         END_IF;
+      #STEP_DISCHARGE:
+         #tempIsPalletDone := #statWasExitOccupied AND NOT #isExitOccupied;
+   END_CASE;
+   IF #tempIsPalletDone THEN
+      #statPalletCount := #statPalletCount + 1;
+      #statIsReleaseInline := FALSE;
+      #statStep := #STEP_SELECT;
+   END_IF;
+END_IF;
+IF #isSceneReset THEN
+   #statPalletCount := 0;
+   #statStep := #STEP_SELECT;
+   #statIsReleaseInline := FALSE;
+   #statIsReleaseCross := FALSE;
+END_IF;
+IF #tempIsSequence THEN
+   // Frozen during a stop, so an edge at that moment is still seen after resuming
+   #statWasExitOccupied := #isExitOccupied;
+END_IF;
+
+// --- PackML state logic, acting states finish by themselves ---
+#isStateComplete := FALSE;
+CASE #statState OF
+   #STATE_CLEARING:
+      #statDiagnostics.error := FALSE;
+      #statDiagnostics.errorId := 16#0000;
+      #isStateComplete := TRUE;
+      #statState := #STATE_STOPPED;
+   #STATE_RESETTING:
+      // The step is kept on purpose: after an emergency stop the pallet in progress is finished first
+      #isStateComplete := TRUE;
+      #statState := #STATE_IDLE;
+   #STATE_STARTING:
+      // Clear the inline path first, unless an interrupted pallet has to be resumed
+      IF (#statStep <> #STEP_SELECT) OR (#instTonPurge.Q AND NOT #isExitOccupied AND NOT #isXferInlineOccupied) THEN
+         #isStateComplete := TRUE;
+         #statState := #STATE_EXECUTE;
+      END_IF;
+   #STATE_EXECUTE:
+      IF #tempIsPalletDone AND (#statUnitMode = #MODE_MANUAL) THEN
+         #statState := #STATE_COMPLETING;
+      ELSIF NOT #isStationReady THEN
+         #statIsAutoSuspended := TRUE;
+         #statState := #STATE_SUSPENDING;
+      END_IF;
+   #STATE_SUSPENDING:
+      #isStateComplete := TRUE;
+      #statState := #STATE_SUSPENDED;
+   #STATE_SUSPENDED:
+      IF #statIsAutoSuspended AND #isStationReady THEN
+         #statState := #STATE_UNSUSPENDING;
+      END_IF;
+   #STATE_HOLDING:
+      #isStateComplete := TRUE;
+      #statState := #STATE_HELD;
+   #STATE_UNHOLDING, #STATE_UNSUSPENDING:
+      #isStateComplete := TRUE;
+      #statState := #STATE_EXECUTE;
+   #STATE_COMPLETING:
+      #isStateComplete := TRUE;
+      #statState := #STATE_COMPLETE;
+   #STATE_STOPPING:
+      IF NOT #statIsCycleStop OR (#statStep = #STEP_SELECT) THEN
+         #isStateComplete := TRUE;
+         #statState := #STATE_STOPPED;
+      END_IF;
+   #STATE_ABORTING:
+      #isStateComplete := TRUE;
+      #statState := #STATE_ABORTED;
+END_CASE;
+
+// --- Outputs, evaluated after all state changes ---
+#tempIsSequence := #isStationReady AND ((#statState = #STATE_EXECUTE) OR ((#statState = #STATE_STOPPING) AND #statIsCycleStop));
+#runEntryInline := #tempIsSequence AND (#statIsReleaseInline OR ((#statState = #STATE_EXECUTE) AND NOT #isEntryInlineOccupied));
+#runEntryCross := #tempIsSequence AND (#statIsReleaseCross OR ((#statState = #STATE_EXECUTE) AND NOT #isEntryCrossOccupied));
+#runRollerInline := (#tempIsSequence AND ((#statStep = #STEP_LOAD_INLINE) OR (#statStep = #STEP_DISCHARGE)))
+                    OR ((#statState = #STATE_STARTING) AND #isStationReady);
+#runRollerCross := #tempIsSequence AND (#statStep = #STEP_LOAD_CROSS);
+#runChains := #tempIsSequence AND (#statStep = #STEP_CROSS);
+#runExit := #tempIsSequence OR ((#statState = #STATE_STARTING) AND #isStationReady);
+
+// --- Timers: a step change gives one scan with IN = FALSE and restarts them ---
+#instTonStep(IN := #isStationReady AND (#statStep = #statStepPrevious)
+                   AND ((#statState = #STATE_STARTING) OR (#tempIsSequence AND ((#statStep <> #STEP_SELECT) OR #isExitOccupied))),
+             PT := #stepTimeout);
+#instTonSettle(IN := #tempIsSequence AND (#statStep = #statStepPrevious)
+                     AND ((#statStep = #STEP_SETTLE) OR (#statStep = #STEP_LOWER)),
+               PT := #settleTime);
+#instTonPurge(IN := (#statState = #STATE_STARTING) AND #isStationReady,
+              PT := #purgeTime);
+#instTonEntryClear(IN := #tempIsSequence AND (#statStep = #statStepPrevious)
+                         AND (((#statStep = #STEP_LOAD_INLINE) AND NOT #isEntryInlineOccupied)
+                              OR ((#statStep = #STEP_LOAD_CROSS) AND NOT #isEntryCrossOccupied)),
+                   PT := #entryClearTime);
+#statIsEntryClear := #instTonEntryClear.Q;
+#statStepPrevious := #statStep;
+
+#stateCurrent := #statState;
+#unitModeCurrent := #statUnitMode;
+#stepCurrent := #statStep;
+#palletCount := #statPalletCount;
+#diagnostics := #statDiagnostics;
+END_FUNCTION_BLOCK
+
+FUNCTION_BLOCK "EvaluateStationPanel"
+{ S7_Optimized_Access := 'TRUE' }
+VERSION : 0.1
+   VAR_INPUT
+      isStartPressed : Bool;
+      isStopReleased : Bool;       // NC contact: TRUE = not pressed
+      isResetPressed : Bool;
+      isAutoSelected : Bool;
+      isManualSelected : Bool;
+      stateCurrent : Int;          // PackML state of the Equipment Module
+   END_VAR
+   VAR_OUTPUT
+      cntrlCmd : Int;
+      unitMode : Int := 1;
+      isStartLightOn : Bool;       // Station is running
+      isStopLightOn : Bool;        // Station is stopped or aborted
+      isResetLightOn : Bool;       // Reset is the next operator action
+   END_VAR
+   VAR_IN_OUT
+      cmdChangeRequest : Bool;
+   END_VAR
+   VAR
+      statWasStartPressed : Bool;
+      statWasResetPressed : Bool;
+   END_VAR
+
+BEGIN
+(*
+ Block       : EvaluateStationPanel
+ Description : Turns panel buttons into PackML commands and drives the panel lights
+ Author      : Abdo  |  Generated by: AI agent (Claude Opus 5.6)
+ Version     : 0.1.0
+ Interface   : Call before the Equipment Module. Reset sends Clear in Aborted, Reset in Stopped/Complete.
+ Safety      : none
+ Diagnostics : no fault conditions in this block
+ Change log  :
+   0.1.0  2026-12-26  AI agent  Initial version, not tested on PLCSIM Advanced
+*)
+IF #isAutoSelected AND NOT #isManualSelected THEN
+   #unitMode := 1;
+ELSIF #isManualSelected AND NOT #isAutoSelected THEN
+   #unitMode := 3;
+END_IF;
+
+IF NOT #isStopReleased THEN
+   // Stop has priority and is only sent where it is valid
+   CASE #stateCurrent OF
+      3, 4, 5, 6, 10, 11, 12, 13, 14, 15, 16, 17:
+         #cntrlCmd := 3;
+         #cmdChangeRequest := TRUE;
+   END_CASE;
+ELSIF #isResetPressed AND NOT #statWasResetPressed THEN
+   CASE #stateCurrent OF
+      9:
+         #cntrlCmd := 9;
+         #cmdChangeRequest := TRUE;
+      2, 17:
+         #cntrlCmd := 1;
+         #cmdChangeRequest := TRUE;
+   END_CASE;
+ELSIF #isStartPressed AND NOT #statWasStartPressed THEN
+   CASE #stateCurrent OF
+      4:
+         #cntrlCmd := 2;
+         #cmdChangeRequest := TRUE;
+      11:
+         #cntrlCmd := 5;
+         #cmdChangeRequest := TRUE;
+   END_CASE;
+END_IF;
+#statWasStartPressed := #isStartPressed;
+#statWasResetPressed := #isResetPressed;
+
+#isStartLightOn := (#stateCurrent = 3) OR (#stateCurrent = 6);
+#isStopLightOn := (#stateCurrent = 2) OR (#stateCurrent = 9);
+#isResetLightOn := (#stateCurrent = 2) OR (#stateCurrent = 9) OR (#stateCurrent = 17);
+END_FUNCTION_BLOCK
+
+FUNCTION_BLOCK "CollectEdgeData"
+{ S7_Optimized_Access := 'TRUE' }
+VERSION : 0.2
+   VAR_INPUT
+      stateCurrent : Int;          // PackML state of the Equipment Module
+      stepCurrent : Int;           // Sequence step of the Equipment Module, 0 = no pallet in progress
+      palletCount : DInt;          // Pallet counter of the Equipment Module
+      isStationReady : Bool;       // FALSE = simulation paused or stopped
+      inlineLineId : Int := 1;     // Number of the line that runs straight into the exit
+      crossLineId : Int := 2;      // Number of the line that crosses over
+   END_VAR
+   VAR_OUTPUT
+      palletSeq : DInt;            // Number of the last finished pallet, returns to 0 on scene reset
+      lineId : Int;                // Line of the last pallet, 0 = unknown
+      wasInterrupted : Bool;       // TRUE = times of the last pallet are not valid for KPIs
+      cycleTimeMs : DInt;          // Release at the entry until the exit sensor is clear again
+      crossTimeMs : DInt;          // Settle, cross and lower together, 0 on the inline path
+      heartbeat : Int;             // Plus 1 every second
+   END_VAR
+   VAR
+      statStepPrevious : Int;
+      statCountPrevious : DInt;
+      statActiveLineId : Int;      // Pallet in progress
+      statActiveInterrupted : Bool;
+      statActiveCycleMs : DInt;
+      statActiveCrossMs : DInt;
+      statPalletSeq : DInt;        // Last finished pallet
+      statLineId : Int;
+      statWasInterrupted : Bool;
+      statCycleTimeMs : DInt;
+      statCrossTimeMs : DInt;
+      statHeartbeat : Int;
+      statIsHeartbeatPulse : Bool; // Q of the last call: reading Q directly in IN can restart the timer before it is seen
+      instTonCycle : TON_TIME;
+      instTonCross : TON_TIME;
+      instTonHeartbeat : TON_TIME;
+   END_VAR
+   VAR_TEMP
+      tempIsActive : Bool;
+      tempIsCrossing : Bool;
+   END_VAR
+   VAR CONSTANT
+      STATE_EXECUTE : Int := 6;
+      STATE_STOPPING : Int := 7;
+      STEP_LOAD_INLINE : Int := 10;
+      STEP_LOAD_CROSS : Int := 20;
+      STEP_SETTLE : Int := 21;
+      STEP_LOWER : Int := 23;
+      MAX_TIME : Time := T#10m;    // Times stop counting here
+      HEARTBEAT_MAX : Int := 32767;
+   END_VAR
+
+BEGIN
+(*
+ Block       : CollectEdgeData
+ Description : Measures every pallet for the edge gateway. Reads the Equipment Module, never controls it.
+ Author      : Abdo  |  Generated by: AI agent (Claude Opus 5.6)
+ Version     : 0.1.1
+ Interface   : Call once per scan, after the Equipment Module. A pallet that ends in a jam is not
+               reported here, the fault itself is visible in errorId.
+ Safety      : none
+ Diagnostics : no fault conditions in this block
+ Change log  :
+   0.1.0  2026-12-26  AI agent  Initial version, not tested on PLCSIM Advanced
+   0.1.1  2026-12-26  AI agent  Fix: heartbeat stayed at 0 on PLCSIM Advanced
+*)
+#tempIsActive := #stepCurrent <> 0;
+#tempIsCrossing := (#stepCurrent >= #STEP_SETTLE) AND (#stepCurrent <= #STEP_LOWER);
+
+// --- New pallet: only steps 10 and 20 are a complete cycle from the entry ---
+IF #tempIsActive AND (#statStepPrevious = 0) THEN
+   #statActiveInterrupted := FALSE;
+   #statActiveCycleMs := 0;
+   #statActiveCrossMs := 0;
+   IF #stepCurrent = #STEP_LOAD_INLINE THEN
+      #statActiveLineId := #inlineLineId;
+   ELSIF #stepCurrent = #STEP_LOAD_CROSS THEN
+      #statActiveLineId := #crossLineId;
+   ELSE
+      // Pallet was already on a transfer, its start was not seen
+      #statActiveLineId := 0;
+      #statActiveInterrupted := TRUE;
+   END_IF;
+END_IF;
+IF #tempIsActive AND (NOT #isStationReady OR ((#stateCurrent <> #STATE_EXECUTE) AND (#stateCurrent <> #STATE_STOPPING))) THEN
+   #statActiveInterrupted := TRUE;
+END_IF;
+
+// --- Times: the last value is kept because the timers reset when the step ends ---
+#instTonCycle(IN := #tempIsActive,
+              PT := #MAX_TIME);
+#instTonCross(IN := #tempIsCrossing,
+              PT := #MAX_TIME);
+IF #tempIsActive THEN
+   #statActiveCycleMs := TIME_TO_DINT(#instTonCycle.ET);
+END_IF;
+IF #tempIsCrossing THEN
+   #statActiveCrossMs := TIME_TO_DINT(#instTonCross.ET);
+END_IF;
+
+// --- Pallet finished, or counter cleared by a scene reset ---
+IF #palletCount <> #statCountPrevious THEN
+   IF #palletCount > #statCountPrevious THEN
+      #statLineId := #statActiveLineId;
+      #statWasInterrupted := #statActiveInterrupted;
+      #statCycleTimeMs := #statActiveCycleMs;
+      #statCrossTimeMs := #statActiveCrossMs;
+   END_IF;
+   #statPalletSeq := #palletCount;
+END_IF;
+#statStepPrevious := #stepCurrent;
+#statCountPrevious := #palletCount;
+
+// --- Heartbeat ---
+#instTonHeartbeat(IN := NOT #statIsHeartbeatPulse,
+                  PT := T#1s);
+#statIsHeartbeatPulse := #instTonHeartbeat.Q;
+IF #statIsHeartbeatPulse THEN
+   IF #statHeartbeat >= #HEARTBEAT_MAX THEN
+      #statHeartbeat := 0;
+   ELSE
+      #statHeartbeat := #statHeartbeat + 1;
+   END_IF;
+END_IF;
+
+#lineId := #statLineId;
+#wasInterrupted := #statWasInterrupted;
+#cycleTimeMs := #statCycleTimeMs;
+#crossTimeMs := #statCrossTimeMs;
+#heartbeat := #statHeartbeat;
+#palletSeq := #statPalletSeq;
+END_FUNCTION_BLOCK
+
+DATA_BLOCK "InstConvergeStation"
+{ S7_Optimized_Access := 'TRUE' }
+VERSION : 0.1
+NON_RETAIN
+"ControlConvergeStation"
+BEGIN
+END_DATA_BLOCK
+
+DATA_BLOCK "InstStationPanel"
+{ S7_Optimized_Access := 'TRUE' }
+VERSION : 0.1
+NON_RETAIN
+"EvaluateStationPanel"
+BEGIN
+END_DATA_BLOCK
+
+DATA_BLOCK "InstCollectEdgeData"
+{ S7_Optimized_Access := 'TRUE' }
+VERSION : 0.1
+NON_RETAIN
+"CollectEdgeData"
+BEGIN
+END_DATA_BLOCK
+
+DATA_BLOCK "EdgeData"
+{ S7_Optimized_Access := 'FALSE' }
+VERSION : 0.1
+NON_RETAIN
+   STRUCT
+      palletSeq : DInt;            // DB100,DINT0   written last, new value = new pallet
+      lineId : Int;                // DB100,INT4    0 = unknown
+      wasInterrupted : Bool;       // DB100,X6.0    TRUE = exclude from KPIs
+      cycleTimeMs : DInt;          // DB100,DINT8
+      crossTimeMs : DInt;          // DB100,DINT12
+      stateCurrent : Int;          // DB100,INT16
+      stepCurrent : Int;           // DB100,INT18
+      errorId : Word;              // DB100,WORD20
+      heartbeat : Int;             // DB100,INT22
+   END_STRUCT;
+BEGIN
+END_DATA_BLOCK
+
+DATA_BLOCK "EdgeCommand"
+{ S7_Optimized_Access := 'FALSE' }
+VERSION : 0.1
+NON_RETAIN
+   STRUCT
+      simSettleTimeMs : DInt := 500;   // DB101,DINT0   simulated wear, limited to 500..3000 in Main
+   END_STRUCT;
+BEGIN
+END_DATA_BLOCK
+
+ORGANIZATION_BLOCK "Main"
+TITLE = "Main Program Sweep (Cycle)"
+{ S7_Optimized_Access := 'TRUE' }
+VERSION : 0.2
+   VAR_TEMP
+      tempCmdChangeRequest : Bool;
+      tempRoller1 : Bool;
+      tempRoller2 : Bool;
+      tempChains : Bool;
+      tempIsStationReady : Bool;
+      tempSettleTime : Time;
+   END_VAR
+   VAR CONSTANT
+      // ASSUMPTIONS - confirm with the manual test in Factory I/O before download to PLCSIM
+      LINE1_IS_INLINE : Bool := TRUE;     // Line 1 runs straight into the exit conveyor
+      DISCHARGE_IS_LOAD : Bool := TRUE;   // "Load" rolls towards the exit
+      CROSS_IS_RIGHT : Bool := FALSE;     // Crossing line reaches the inline transfer with "Transfer right"
+      SETTLE_MIN_MS : DInt := 500;        // Limits of the simulated wear, checked here and not in Node-RED
+      SETTLE_MAX_MS : DInt := 3000;
+   END_VAR
+
+BEGIN
+(*
+ Block       : Main
+ Description : Maps Factory I/O tags to the Equipment Module. The only block with global tag access.
+ Author      : Abdo  |  Generated by: AI agent (Claude Opus 5.6)
+ Version     : 0.2.0
+ Interface   : stop and emergencyStop are NC contacts (TRUE = not pressed)
+ Safety      : SAFETY-RELEVANT - formal review required (simulation only)
+ Change log  :
+   0.1.0  2026-12-26  AI agent  Initial version, not tested on PLCSIM Advanced
+   0.2.0  2026-12-26  AI agent  Edge data collection and simulated wear added
+*)
+#tempCmdChangeRequest := FALSE;
+#tempIsStationReady := "factoryRunning" AND NOT "factoryPaused";
+#tempSettleTime := DINT_TO_TIME(LIMIT(MN := #SETTLE_MIN_MS, IN := "EdgeCommand".simSettleTimeMs, MX := #SETTLE_MAX_MS));
+
+"InstStationPanel"(isStartPressed := "start",
+                   isStopReleased := "stop",
+                   isResetPressed := "reset",
+                   isAutoSelected := "auto",
+                   isManualSelected := "manual",
+                   stateCurrent := "InstConvergeStation".stateCurrent,
+                   cmdChangeRequest := #tempCmdChangeRequest);
+
+"InstConvergeStation"(cntrlCmd := "InstStationPanel".cntrlCmd,
+                      unitMode := "InstStationPanel".unitMode,
+                      isEstopOk := "emergencyStop",
+                      isStationReady := #tempIsStationReady,
+                      isSceneReset := "factoryReset",
+                      isEntryInlineOccupied := (#LINE1_IS_INLINE AND "atEntry1") OR (NOT #LINE1_IS_INLINE AND "atEntry2"),
+                      isEntryCrossOccupied := (#LINE1_IS_INLINE AND "atEntry2") OR (NOT #LINE1_IS_INLINE AND "atEntry1"),
+                      isXferInlineOccupied := (#LINE1_IS_INLINE AND "atTransfer1") OR (NOT #LINE1_IS_INLINE AND "atTransfer2"),
+                      isXferCrossOccupied := (#LINE1_IS_INLINE AND "atTransfer2") OR (NOT #LINE1_IS_INLINE AND "atTransfer1"),
+                      isExitOccupied := "atExit",
+                      settleTime := #tempSettleTime,
+                      cmdChangeRequest := #tempCmdChangeRequest);
+
+// Conveyors
+"conveyor1" := (#LINE1_IS_INLINE AND "InstConvergeStation".runEntryInline) OR (NOT #LINE1_IS_INLINE AND "InstConvergeStation".runEntryCross);
+"conveyor2" := (#LINE1_IS_INLINE AND "InstConvergeStation".runEntryCross) OR (NOT #LINE1_IS_INLINE AND "InstConvergeStation".runEntryInline);
+"exitConveyor" := "InstConvergeStation".runExit;
+
+// Transfer rollers
+#tempRoller1 := (#LINE1_IS_INLINE AND "InstConvergeStation".runRollerInline) OR (NOT #LINE1_IS_INLINE AND "InstConvergeStation".runRollerCross);
+#tempRoller2 := (#LINE1_IS_INLINE AND "InstConvergeStation".runRollerCross) OR (NOT #LINE1_IS_INLINE AND "InstConvergeStation".runRollerInline);
+"load1" := #tempRoller1 AND #DISCHARGE_IS_LOAD;
+"unload1" := #tempRoller1 AND NOT #DISCHARGE_IS_LOAD;
+"load2" := #tempRoller2 AND #DISCHARGE_IS_LOAD;
+"unload2" := #tempRoller2 AND NOT #DISCHARGE_IS_LOAD;
+
+// Transfer chains, both units always in the same direction
+#tempChains := "InstConvergeStation".runChains;
+"transferRight1" := #tempChains AND #CROSS_IS_RIGHT;
+"transferRight2" := #tempChains AND #CROSS_IS_RIGHT;
+"transferLeft1" := #tempChains AND NOT #CROSS_IS_RIGHT;
+"transferLeft2" := #tempChains AND NOT #CROSS_IS_RIGHT;
+
+// Scene helpers and panel
+"emitter1" := TRUE;
+"emitter2" := TRUE;
+"remover" := TRUE;
+"startLight" := "InstStationPanel".isStartLightOn;
+"stopLight" := "InstStationPanel".isStopLightOn;
+"resetLight" := "InstStationPanel".isResetLightOn;
+"counter" := "InstConvergeStation".palletCount;
+
+// Edge data: palletSeq is written last, so its new value guarantees that the other values are complete
+"InstCollectEdgeData"(stateCurrent := "InstConvergeStation".stateCurrent,
+                      stepCurrent := "InstConvergeStation".stepCurrent,
+                      palletCount := "InstConvergeStation".palletCount,
+                      isStationReady := #tempIsStationReady,
+                      inlineLineId := SEL(G := #LINE1_IS_INLINE, IN0 := 2, IN1 := 1),
+                      crossLineId := SEL(G := #LINE1_IS_INLINE, IN0 := 1, IN1 := 2));
+"EdgeData".lineId := "InstCollectEdgeData".lineId;
+"EdgeData".wasInterrupted := "InstCollectEdgeData".wasInterrupted;
+"EdgeData".cycleTimeMs := "InstCollectEdgeData".cycleTimeMs;
+"EdgeData".crossTimeMs := "InstCollectEdgeData".crossTimeMs;
+"EdgeData".stateCurrent := "InstConvergeStation".stateCurrent;
+"EdgeData".stepCurrent := "InstConvergeStation".stepCurrent;
+"EdgeData".errorId := "InstConvergeStation".diagnostics.errorId;
+"EdgeData".heartbeat := "InstCollectEdgeData".heartbeat;
+"EdgeData".palletSeq := "InstCollectEdgeData".palletSeq;
+END_ORGANIZATION_BLOCK

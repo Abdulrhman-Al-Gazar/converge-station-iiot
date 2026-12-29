@@ -1,0 +1,200 @@
+[
+ {
+  "id": "cs03mltab",
+  "type": "tab",
+  "label": "ML Anomaly",
+  "disabled": false,
+  "info": "Isolation Forest on the edge. Trains from SQL at start, scores every line 2 pallet. Read only: never writes to the PLC."
+ },
+ {
+  "id": "cs03mlgrp",
+  "type": "ui-group",
+  "name": "Machine learning: line 2 anomaly",
+  "page": "cs01dashpage",
+  "width": 12,
+  "height": 1,
+  "order": 4,
+  "showTitle": true,
+  "className": "",
+  "visible": true,
+  "disabled": false,
+  "groupType": "default"
+ },
+ {
+  "id": "cs03mlcm",
+  "type": "comment",
+  "z": "cs03mltab",
+  "name": "1) choose the MSSQL connection   2) choose the MQTT server   3) tick PLC data in the link in",
+  "info": "",
+  "x": 350,
+  "y": 40,
+  "wires": []
+ },
+ {
+  "id": "cs03mlin",
+  "type": "inject",
+  "z": "cs03mltab",
+  "name": "Train",
+  "props": [
+   {
+    "p": "topic",
+    "vt": "str"
+   }
+  ],
+  "repeat": "",
+  "crontab": "",
+  "once": true,
+  "onceDelay": "4",
+  "topic": "train",
+  "x": 110,
+  "y": 120,
+  "wires": [
+   [
+    "cs03mlq"
+   ]
+  ]
+ },
+ {
+  "id": "cs03mlq",
+  "type": "MSSQL",
+  "z": "cs03mltab",
+  "mssqlCN": "",
+  "name": "Line 2 history",
+  "outField": "payload",
+  "returnType": 0,
+  "throwErrors": 1,
+  "query": "SELECT PalletEventId, CycleTimeMs, CrossTimeMs, SettleTimeMs\nFROM dbo.PalletEvents\nWHERE LineId = 2 AND QualityFlag = 'GOOD' AND SettleTimeMs IS NOT NULL\nORDER BY PalletEventId;",
+  "modeOpt": "queryMode",
+  "modeOptType": "query",
+  "queryOpt": "payload",
+  "queryOptType": "editor",
+  "paramsOpt": "queryParams",
+  "paramsOptType": "none",
+  "rows": "rows",
+  "rowsType": "msg",
+  "parseMustache": false,
+  "params": [],
+  "x": 280,
+  "y": 120,
+  "wires": [
+   [
+    "cs03mlf"
+   ]
+  ]
+ },
+ {
+  "id": "cs03mlli",
+  "type": "link in",
+  "z": "cs03mltab",
+  "name": "PLC data ML",
+  "links": [],
+  "x": 275,
+  "y": 200,
+  "wires": [
+   [
+    "cs03mlf"
+   ]
+  ]
+ },
+ {
+  "id": "cs03mlf",
+  "type": "function",
+  "z": "cs03mltab",
+  "name": "Isolation Forest",
+  "func": "// Isolation Forest for line 2. Learns only from healthy pallets, then scores every new pallet.\n// Features: cycle time and transfer time. The slider value is NOT a feature: it would give the answer away.\nconst TREES = 100, SAMPLE = 64, TRAIN = 120, QUANTILE = 0.98;   // QUANTILE: about 2 % of the training pallets lie above the limit\nconst RULE_MS = 1.10 * 15178;                                    // the existing rule, for comparison\nconst cf = (n) => n <= 1 ? 0 : n === 2 ? 1 : 2 * (Math.log(n - 1) + 0.5772156649) - 2 * (n - 1) / n;\n\nfunction trainForest(X) {\n    let seed = 42;                                               // fixed seed: same data gives the same model\n    const rnd = () => { seed = (seed * 1664525 + 1013904223) % 4294967296; return seed / 4294967296; };\n    const size = Math.min(SAMPLE, X.length), maxDepth = Math.ceil(Math.log2(size));\n    const grow = (rows, depth) => {\n        if (depth >= maxDepth || rows.length <= 1) return { n: rows.length };\n        const f = Math.floor(rnd() * 2);\n        const v = rows.map((r) => r[f]), lo = Math.min(...v), hi = Math.max(...v);\n        if (lo === hi) return { n: rows.length };\n        const cut = lo + rnd() * (hi - lo);\n        return { f, cut, l: grow(rows.filter((r) => r[f] < cut), depth + 1), r: grow(rows.filter((r) => r[f] >= cut), depth + 1) };\n    };\n    const trees = [];\n    for (let t = 0; t < TREES; t++) {\n        const pool = X.slice(), pick = [];\n        while (pick.length < size) pick.push(pool.splice(Math.floor(rnd() * pool.length), 1)[0]);\n        trees.push(grow(pick, 0));\n    }\n    return { trees, c: cf(size) };\n}\nfunction score(m, x) {                                           // 0..1, higher = easier to isolate = stranger\n    let sum = 0;\n    for (const tree of m.trees) {\n        let q = tree, depth = 0;\n        while (q.f !== undefined) { q = x[q.f] < q.cut ? q.l : q.r; depth++; }\n        sum += depth + cf(q.n);\n    }\n    return Math.pow(2, -(sum / m.trees.length) / m.c);\n}\nconst round = (v) => Math.round(v * 1000) / 1000;\n\n// ---- Rows from SQL: train and evaluate ----\nif (Array.isArray(msg.payload)) {\n    const rows = msg.payload.map((r) => ({ x: [Number(r.CycleTimeMs), Number(r.CrossTimeMs)], settle: Number(r.SettleTimeMs) }));\n    const healthy = rows.filter((r) => r.settle === 500);\n    if (healthy.length < TRAIN + 20) { node.status({ fill: 'red', shape: 'ring', text: 'only ' + healthy.length + ' healthy pallets' }); return null; }\n    const train = healthy.slice(0, TRAIN).map((r) => r.x), test = healthy.slice(TRAIN), wear = rows.filter((r) => r.settle > 500);\n    const m = trainForest(train);\n    m.limit = train.map((x) => score(m, x)).sort((a, b) => a - b)[Math.floor(QUANTILE * TRAIN)];\n    const mean = train.reduce((a, x) => a + x[0], 0) / TRAIN, sd = Math.sqrt(train.reduce((a, x) => a + (x[0] - mean) ** 2, 0) / (TRAIN - 1));\n    const by = { forest: (r) => score(m, r.x) > m.limit, sigma3: (r) => r.x[0] > mean + 3 * sd, rule10pct: (r) => r.x[0] > RULE_MS };\n    const evaluation = {};\n    for (const [name, isBad] of Object.entries(by)) evaluation[name] = {\n        falseAlarms: test.filter(isBad).length + ' of ' + test.length, detected: wear.filter(isBad).length + ' of ' + wear.length };\n    const levels = [...new Set(wear.map((r) => r.settle))].sort((a, b) => a - b).map((s) => {\n        const g = wear.filter((r) => r.settle === s);\n        return { settleMs: s, pallets: g.length, forest: g.filter(by.forest).length, sigma3: g.filter(by.sigma3).length, rule10pct: g.filter(by.rule10pct).length };\n    });\n    context.set('m', m); context.set('last', []);\n    const info = { trainedOn: TRAIN, limit: round(m.limit), evaluation, levels };\n    context.set('info', info);\n    node.status({ fill: 'green', shape: 'dot', text: 'trained on ' + TRAIN + ' pallets' });\n    return [{ topic: 'evaluation', payload: info }, null, { payload: { state: 'Waiting for a line 2 pallet', level: 'idle', score: null, limit: info.limit, trainedOn: TRAIN } }];\n}\n\n// ---- Live reading from the PLC: score each finished line 2 pallet once ----\nconst d = msg.payload, m = context.get('m'), seq = context.get('seq');\nif (!d || d.palletSeq === undefined) return null;\ncontext.set('seq', d.palletSeq);\nif (!m || seq === undefined || d.palletSeq <= seq || d.lineId !== 2 || d.wasInterrupted) return null;\nconst s = score(m, [d.cycleTimeMs, d.crossTimeMs]), isAnomaly = s > m.limit;\nconst last = [...(context.get('last') || []), isAnomaly].slice(-3);\ncontext.set('last', last);\nconst isAlarm = last.filter(Boolean).length >= 2;                // 2 of the last 3: one odd pallet is not an alarm\nconst state = isAlarm ? 'Anomaly on line 2' : isAnomaly ? 'One unusual pallet' : 'Normal';\nnode.status({ fill: isAlarm ? 'red' : isAnomaly ? 'yellow' : 'green', shape: 'dot', text: state + ' ' + round(s) });\nconst out = { ts: new Date().toISOString(), model: 'IsolationForest', palletSeq: d.palletSeq, cycleTimeMs: d.cycleTimeMs, crossTimeMs: d.crossTimeMs,\n    score: round(s), limit: round(m.limit), isAnomaly, isAlarm, state };\nreturn [null, { topic: 'factory/cairo/converge/plc01/ml', payload: out }, { payload: { ...out, level: isAlarm ? 'bad' : isAnomaly ? 'warn' : 'ok', trainedOn: TRAIN } }];\n",
+  "outputs": 3,
+  "timeout": 0,
+  "noerr": 0,
+  "initialize": "",
+  "finalize": "",
+  "libs": [],
+  "x": 480,
+  "y": 160,
+  "wires": [
+   [
+    "cs03mld"
+   ],
+   [
+    "cs03mlm",
+    "cs03mld"
+   ],
+   [
+    "cs03mlt"
+   ]
+  ]
+ },
+ {
+  "id": "cs03mld",
+  "type": "debug",
+  "z": "cs03mltab",
+  "name": "debug ML",
+  "active": true,
+  "tosidebar": true,
+  "console": false,
+  "tostatus": false,
+  "complete": "payload",
+  "targetType": "msg",
+  "statusVal": "",
+  "statusType": "auto",
+  "x": 700,
+  "y": 100,
+  "wires": []
+ },
+ {
+  "id": "cs03mlm",
+  "type": "mqtt out",
+  "z": "cs03mltab",
+  "name": "To Mosquitto",
+  "topic": "",
+  "qos": "1",
+  "retain": "false",
+  "respTopic": "",
+  "contentType": "",
+  "userProps": "",
+  "correl": "",
+  "expiry": "",
+  "broker": "",
+  "x": 710,
+  "y": 160,
+  "wires": []
+ },
+ {
+  "id": "cs03mlt",
+  "type": "ui-template",
+  "z": "cs03mltab",
+  "group": "cs03mlgrp",
+  "page": "",
+  "ui": "",
+  "name": "ML screen",
+  "order": 1,
+  "width": 0,
+  "height": 0,
+  "head": "",
+  "format": "<template>\n  <div v-if=\"k\" class=\"ml\">\n    <div :class=\"['st', k.level]\"><b>{{ k.state }}</b><span v-if=\"k.palletSeq\">Pallet {{ k.palletSeq }}</span></div>\n    <div class=\"row\"><small>Anomaly score</small><strong>{{ k.score === null ? '--' : k.score.toFixed(2) }}</strong><small>limit {{ k.limit.toFixed(2) }}</small></div>\n    <div class=\"track\"><div :class=\"['fill', k.level]\" :style=\"{ width: (k.score || 0) * 100 + '%' }\"></div><div class=\"lim\" :style=\"{ left: k.limit * 100 + '%' }\"></div></div>\n    <small>Isolation Forest, trained on {{ k.trainedOn }} healthy pallets of line 2</small>\n  </div>\n  <div v-else>Model is not trained yet</div>\n</template>\n<script>\nexport default { computed: { k() { return this.msg && this.msg.payload } } }\n</script>\n<style scoped>\n.ml { display: grid; gap: 10px; } .ml small { color: #4a5a66; }\n.st { display: flex; justify-content: space-between; padding: 10px 14px; border-radius: 6px; color: #fff; background: #5b6b76; }\n.st.ok { background: #1e7a4c; } .st.warn { background: #9a5b00; } .st.bad { background: #b3261e; }\n.row { display: flex; gap: 12px; align-items: baseline; } .row strong { font-size: 26px; }\n.track { position: relative; height: 14px; border-radius: 7px; background: #e6ebee; }\n.fill { height: 14px; border-radius: 7px; background: #5b6b76; } .fill.ok { background: #1e7a4c; } .fill.warn { background: #c77700; } .fill.bad { background: #b3261e; }\n.lim { position: absolute; top: -4px; width: 2px; height: 22px; background: #16262c; }\n</style>\n",
+  "storeOutMessages": true,
+  "passthru": false,
+  "resendOnRefresh": true,
+  "templateScope": "local",
+  "className": "",
+  "x": 700,
+  "y": 220,
+  "wires": [
+   []
+  ]
+ },
+ {
+  "id": "cs03mlct",
+  "type": "catch",
+  "z": "cs03mltab",
+  "name": "",
+  "scope": null,
+  "uncaught": false,
+  "x": 480,
+  "y": 260,
+  "wires": [
+   [
+    "cs03mld"
+   ]
+  ]
+ }
+]
